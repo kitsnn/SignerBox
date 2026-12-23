@@ -1,0 +1,74 @@
+name: Build SignerBox IPA (Unsigned)
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    name: Build iOS IPA on macOS
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift Package dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project SignerBox.xcodeproj \
+            -scheme SignerBox \
+            -clonedSourcePackagesDirPath build/SourcePackages
+
+      - name: Build unsigned Release .app (arm64 iOS)
+        run: |
+          xcodebuild build \
+            -project SignerBox.xcodeproj \
+            -scheme SignerBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Package SignerBox-unsigned.ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/SignerBox.app"
+          test -d "$APP_PATH"
+          rm -rf dist
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          (cd dist && zip -qry SignerBox-unsigned.ipa Payload)
+          ls -lh dist/SignerBox-unsigned.ipa
+
+      - name: Upload SignerBox-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SignerBox-unsigned-ipa
+          path: dist/SignerBox-unsigned.ipa
+          retention-days: 30
+
+      - name: Publish GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SignerBox-unsigned.ipa
