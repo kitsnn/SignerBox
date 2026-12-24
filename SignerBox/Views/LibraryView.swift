@@ -2,20 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
+    private enum ActiveSheet: Identifiable {
+        case importer
+        case sign(IPAItem)
+
+        var id: String {
+            switch self {
+            case .importer: return "importer"
+            case .sign(let item): return "sign-\(item.id.uuidString)"
+            }
+        }
+    }
+
     @EnvironmentObject private var store: AppStoreManager
     let onSignedSuccess: () -> Void
 
-    @State private var showingImporter = false
+    @State private var activeSheet: ActiveSheet?
     @State private var isImporting = false
-    @State private var ipaToSign: IPAItem?
-
-    private var ipaTypes: [UTType] {
-        var types: [UTType] = [.zip, .data]
-        if let ipa = UTType(filenameExtension: "ipa") {
-            types.insert(ipa, at: 0)
-        }
-        return types
-    }
 
     var body: some View {
         NavigationStack {
@@ -54,7 +57,7 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
-                        showingImporter = true
+                        activeSheet = .importer
                     } label: {
                         if isImporting {
                             ProgressView()
@@ -65,17 +68,24 @@ struct LibraryView: View {
                     .disabled(isImporting)
                 }
             }
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: ipaTypes,
-                allowsMultipleSelection: false
-            ) { result in
-                handleImportResult(result)
-            }
-            .sheet(item: $ipaToSign) { item in
-                SignSheetView(ipa: item) {
-                    ipaToSign = nil
-                    onSignedSuccess()
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .importer:
+                    DocumentPicker(
+                        contentTypes: [.item],
+                        onPick: { picked in
+                            activeSheet = nil
+                            handlePickedIPA(picked)
+                        },
+                        onCancel: {
+                            activeSheet = nil
+                        }
+                    )
+                case .sign(let item):
+                    SignSheetView(ipa: item) {
+                        activeSheet = nil
+                        onSignedSuccess()
+                    }
                 }
             }
         }
@@ -94,7 +104,7 @@ struct LibraryView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             Button {
-                showingImporter = true
+                activeSheet = .importer
             } label: {
                 Label("นำเข้าไฟล์ .ipa", systemImage: "plus.circle.fill")
                     .font(.headline)
@@ -142,7 +152,7 @@ struct LibraryView: View {
             Spacer()
 
             Button("เซ็น") {
-                ipaToSign = item
+                activeSheet = .sign(item)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -150,21 +160,25 @@ struct LibraryView: View {
         .padding(.vertical, 4)
     }
 
-    private func handleImportResult(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            isImporting = true
-            Task {
-                defer { isImporting = false }
-                do {
-                    _ = try await store.importIPA(from: url)
-                } catch {
-                    store.alertMessage = "นำเข้า .ipa ไม่สำเร็จ: \(error.localizedDescription)"
-                }
+    private func handlePickedIPA(_ picked: PickedDocument) {
+        let ext = picked.localURL.pathExtension.lowercased()
+        guard ext == "ipa" else {
+            try? FileManager.default.removeItem(at: picked.localURL)
+            store.alertMessage = "ไฟล์ที่เลือก (\(picked.originalFileName)) ไม่ใช่นามสกุล .ipa กรุณาเลือกไฟล์ .ipa"
+            return
+        }
+
+        isImporting = true
+        Task {
+            defer {
+                isImporting = false
+                try? FileManager.default.removeItem(at: picked.localURL)
             }
-        case .failure(let error):
-            store.alertMessage = "เลือกไฟล์ไม่สำเร็จ: \(error.localizedDescription)"
+            do {
+                _ = try await store.importIPA(from: picked.localURL)
+            } catch {
+                store.alertMessage = "นำเข้า .ipa ไม่สำเร็จ: \(error.localizedDescription)"
+            }
         }
     }
 }

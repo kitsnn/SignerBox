@@ -33,7 +33,7 @@ struct SettingsView: View {
                 }
 
                 Section("เกี่ยวกับ SignerBox") {
-                    LabeledContent("เวอร์ชัน", value: "1.0.0")
+                    LabeledContent("เวอร์ชัน", value: "1.0.1")
                     LabeledContent("Engine", value: "Zsign + OpenSSL + ZIPFoundation")
                     LabeledContent("โหมดใบรับรอง", value: "BYOC (ผู้ใช้ใส่ Cert เอง)")
                 }
