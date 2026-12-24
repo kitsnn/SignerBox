@@ -4,7 +4,8 @@ struct SignedAppsView: View {
     @EnvironmentObject private var store: AppStoreManager
     @Environment(\.openURL) private var openURL
 
-    @State private var installingId: UUID?
+    @State private var localInstallTarget: IPAItem?
+    @State private var uploadingId: UUID?
 
     var body: some View {
         NavigationStack {
@@ -35,13 +36,20 @@ struct SignedAppsView: View {
                                 }
                             }
                         } footer: {
-                            Text("คุณสามารถแชร์/บันทึกไฟล์ .ipa ที่เซ็นแล้วออกไปยัง Files / AirDrop / Telegram หรือตั้งค่าเซิร์ฟเวอร์ OTA (HTTPS) ในแท็บ 'ตั้งค่า' เพื่อกดติดตั้งลง iPhone ได้ทันที")
+                            Text(
+                                store.installMethod == .semiLocal
+                                    ? "โหมดปัจจุบัน: ติดตั้งในเครื่องทันที (Semi-Local แบบ KSign) — ไม่ต้องเปิดคอม ไม่ต้องอัปโหลด .ipa ออกเน็ต"
+                                    : "โหมดปัจจุบัน: อัปโหลดผ่านเว็บ OTA ภายนอก (เปลี่ยนกลับเป็น Semi-Local ได้ในแท็บ 'ตั้งค่า')"
+                            )
                         }
                     }
                     .listStyle(.insetGrouped)
                 }
             }
             .navigationTitle("แอปที่เซ็นแล้ว")
+            .sheet(item: $localInstallTarget) { item in
+                LocalInstallSheetView(ipa: item)
+            }
         }
     }
 
@@ -75,22 +83,22 @@ struct SignedAppsView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    triggerOTAInstall(for: item)
+                    handleInstallTap(for: item)
                 } label: {
-                    if installingId == item.id {
+                    if uploadingId == item.id {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                     } else {
-                        Label("ติดตั้ง (OTA)", systemImage: "arrow.down.app.fill")
+                        Label("ติดตั้งลงเครื่อง", systemImage: "arrow.down.app.fill")
                             .frame(maxWidth: .infinity)
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(installingId != nil)
+                .disabled(uploadingId != nil)
 
                 ShareLink(item: store.ipaURL(for: item)) {
-                    Label("แชร์ / บันทึก .ipa", systemImage: "square.and.arrow.up")
+                    Label("แชร์ / บันทึก", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -100,16 +108,26 @@ struct SignedAppsView: View {
         .padding(.vertical, 6)
     }
 
-    private func triggerOTAInstall(for item: IPAItem) {
+    private func handleInstallTap(for item: IPAItem) {
+        switch store.installMethod {
+        case .semiLocal:
+            localInstallTarget = item
+
+        case .externalOTA:
+            triggerExternalOTAInstall(for: item)
+        }
+    }
+
+    private func triggerExternalOTAInstall(for item: IPAItem) {
         let serverURL = store.otaServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !serverURL.isEmpty else {
-            store.alertMessage = "ยังไม่ได้ตั้งค่าเซิร์ฟเวอร์ OTA (HTTPS)\nกรุณาไปที่แท็บ 'ตั้งค่า' แล้วใส่ลิงก์ HTTPS ของเว็บ OTA (เช่น ลิงก์ Cloudflare Tunnel จาก ipa-ota-installer) หรือใช้ปุ่ม 'แชร์ / บันทึก .ipa' แทนครับ"
+            store.alertMessage = "ยังไม่ได้ตั้งค่าลิงก์เว็บ OTA ภายนอก — สามารถสลับไปใช้โหมด 'ติดตั้งในเครื่องทันที (Semi-Local)' ในแท็บตั้งค่าเพื่อติดตั้งโดยไม่ต้องใช้เว็บภายนอกครับ"
             return
         }
 
-        installingId = item.id
+        uploadingId = item.id
         Task {
-            defer { installingId = nil }
+            defer { uploadingId = nil }
             do {
                 let result = try await OTAUploadService.uploadAndGetInstallURL(
                     ipaURL: store.ipaURL(for: item),

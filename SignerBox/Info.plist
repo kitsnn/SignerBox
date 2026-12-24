@@ -54,6 +54,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>SignerBox ใช้เซิร์ฟเวอร์ภายในเครื่องเพื่อส่งไฟล์ .ipa ที่เซ็นแล้วให้ iOS ติดตั้งโดยตรง</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>itms-services</string>

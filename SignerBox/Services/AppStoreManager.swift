@@ -2,6 +2,20 @@ import Foundation
 import SwiftUI
 import UIKit
 
+enum InstallMethod: String, Codable, CaseIterable, Identifiable {
+    case semiLocal
+    case externalOTA
+
+    var id: String { rawValue }
+
+    var thaiLabel: String {
+        switch self {
+        case .semiLocal: return "ติดตั้งในเครื่องทันที (Semi-Local แบบ KSign)"
+        case .externalOTA: return "อัปโหลดผ่านเว็บ OTA ภายนอก"
+        }
+    }
+}
+
 private struct PersistedDatabase: Codable {
     var certificates: [CertificateItem]
     var importedIPAs: [IPAItem]
@@ -11,10 +25,22 @@ private struct PersistedDatabase: Codable {
 
 @MainActor
 final class AppStoreManager: ObservableObject {
+    static let defaultPlistGeneratorURL = "https://api.palera.in/genPlist"
+
     @Published var certificates: [CertificateItem] = []
     @Published var importedIPAs: [IPAItem] = []
     @Published var signedIPAs: [IPAItem] = []
     @Published var selectedCertId: UUID?
+    @Published var installMethod: InstallMethod {
+        didSet {
+            UserDefaults.standard.set(installMethod.rawValue, forKey: "signerbox.installMethod")
+        }
+    }
+    @Published var plistGeneratorURL: String {
+        didSet {
+            UserDefaults.standard.set(plistGeneratorURL, forKey: "signerbox.plistGeneratorURL")
+        }
+    }
     @Published var otaServerURL: String {
         didSet {
             UserDefaults.standard.set(otaServerURL, forKey: "signerbox.otaServerURL")
@@ -38,6 +64,10 @@ final class AppStoreManager: ObservableObject {
         signedDir = baseDir.appendingPathComponent("SignedIPAs", isDirectory: true)
         iconsDir = baseDir.appendingPathComponent("Icons", isDirectory: true)
         dbURL = baseDir.appendingPathComponent("metadata.json")
+        let savedMethod = UserDefaults.standard.string(forKey: "signerbox.installMethod") ?? ""
+        installMethod = InstallMethod(rawValue: savedMethod) ?? .semiLocal
+        let savedPlistURL = UserDefaults.standard.string(forKey: "signerbox.plistGeneratorURL") ?? ""
+        plistGeneratorURL = savedPlistURL.isEmpty ? Self.defaultPlistGeneratorURL : savedPlistURL
         otaServerURL = UserDefaults.standard.string(forKey: "signerbox.otaServerURL") ?? ""
 
         ensureDirectories()
